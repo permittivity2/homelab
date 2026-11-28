@@ -1,3 +1,40 @@
+homelab-webproxy (0.1.19) unstable; urgency=medium
+
+  * Fix the F6/F5 hardening snippet: it set `server_tokens off` at http level,
+    which DUPLICATES the stock nginx.conf http-level `server_tokens build` and
+    fails `nginx -t` ("directive is duplicate"). Caught live by 0.1.18's layered
+    rollback on edge00 -- no outage, catch-all kept. Drop server_tokens from the
+    snippet; more_set_headers already REPLACES the Server header, which is what
+    actually hides the version. Headers unchanged (neutral Server + HSTS/nosniff/
+    Referrer-Policy).
+
+ -- Gardner <gardner@homelab>  Sat, 28 Nov 2026 16:13:40 -0600
+
+homelab-webproxy (0.1.18) unstable; urgency=medium
+
+  * Layered rollback for the F5/F6 hardening snippet: if nginx -t fails, remove
+    the new 01-homelab-hardening.conf and re-test FIRST, keeping the working
+    catch-all; only drop the catch-all if nginx is still broken without it.
+
+ -- Gardner <gardner@homelab>  Sat, 28 Nov 2026 16:04:49 -0600
+
+homelab-webproxy (0.1.17) unstable; urgency=medium
+
+  * External pentest F5/F6: ship an http-level hardening snippet
+    (nginx/01-homelab-hardening.conf) applied to every vhost on the edge.
+    - F6: server_tokens off plus more_set_headers to replace the Server header
+      with a neutral "Silver Linings, LLC" instead of "nginx/x.y.z (Ubuntu)".
+      New Depends: libnginx-mod-http-headers-more-filter (auto-loaded via
+      /etc/nginx/modules-enabled).
+    - F5: baseline security headers -- HSTS (max-age=1y, no includeSubDomains/
+      preload, so reversible), X-Content-Type-Options nosniff, Referrer-Policy.
+      X-Frame-Options intentionally not set globally (apps may frame each other
+      across subdomains).
+    Installed before the existing nginx -t gate; the catch-all rollback now
+    removes the hardening file too. t/hardening.t added.
+
+ -- Gardner <gardner@homelab>  Sat, 28 Nov 2026 16:02:34 -0600
+
 homelab-webproxy (0.1.16) unstable; urgency=medium
 
   * sites.yml `aliases:` -- more server names on one vhost and one

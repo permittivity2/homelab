@@ -8,7 +8,7 @@ Homepage: https://github.com/permittivity2/homelab
 
 Package: homelab-webproxy
 Architecture: all
-Depends: perl (>= 5.36), libyaml-libyaml-perl, nginx, certbot, python3-certbot-nginx,
+Depends: perl (>= 5.36), libyaml-libyaml-perl, nginx, libnginx-mod-http-headers-more-filter, certbot, python3-certbot-nginx,
          homelab-common (>= 0.1.25), libmojolicious-perl
 Recommends: homelab-agent
 Description: nginx + Let's Encrypt reverse proxy for the homelab-* ecosystem

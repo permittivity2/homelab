@@ -9,3 +9,7 @@ gpgsql-dbname=__DB_NAME__
 gpgsql-user=__DB_USER__
 gpgsql-password=__DB_PASS__
 gpgsql-dnssec=no
+# External pentest F6: answer a version.bind/CHAOS probe with a neutral identity
+# instead of "PowerDNS Authoritative Server <version>". Any literal string is
+# accepted here (the keywords 'anonymous'/'powerdns'/'full' are only shortcuts).
+version-string=Silver Linings, LLC

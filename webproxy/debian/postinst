@@ -33,6 +33,14 @@ case "$1" in
         if [ -f "$CATCHALL_SRC" ] && [ -d /etc/nginx/conf.d ]; then
             install -m 644 "$CATCHALL_SRC" "$CATCHALL_DST"
 
+            # external pentest F5/F6: http-level hardening (version hidden,
+            # neutral Server identity, baseline security headers). Needs
+            # libnginx-mod-http-headers-more-filter (a Depends), auto-loaded via
+            # /etc/nginx/modules-enabled. Installed before the nginx -t below so
+            # the same validate-or-roll-back gate covers it.
+            HARDEN_SRC="$SHARE_DIR/nginx/01-homelab-hardening.conf"
+            [ -f "$HARDEN_SRC" ] && install -m 644 "$HARDEN_SRC" /etc/nginx/conf.d/01-homelab-hardening.conf
+
             # Ubuntu's stock `default` site claims `listen 80 default_server`,
             # so BOTH cannot be enabled -- nginx refuses to start with "a
             # duplicate default server". Disabling the stock one is also the
@@ -58,12 +66,19 @@ case "$1" in
                     || echo "  WARNING: nginx reload failed -- run 'systemctl status nginx'."
                 echo "  catch-all active: unknown Host -> 404, unknown SNI -> rejected handshake"
             else
-                echo "  ERROR: nginx -t failed with the catch-all in place -- rolling it back."
-                rm -f "$CATCHALL_DST"
-                if [ -f /etc/nginx/sites-available/.default.disabled-by-homelab-webproxy ]; then
-                    mv /etc/nginx/sites-available/.default.disabled-by-homelab-webproxy "$STOCK_DEFAULT"
+                echo "  ERROR: nginx -t failed -- rolling back the new hardening snippet first."
+                rm -f /etc/nginx/conf.d/01-homelab-hardening.conf
+                if nginx -t >/dev/null 2>&1; then
+                    systemctl reload nginx >/dev/null 2>&1 || true
+                    echo "  recovered without the hardening snippet (catch-all kept) -- check libnginx-mod-http-headers-more-filter is installed/loaded."
+                else
+                    echo "  still failing with the catch-all in place -- rolling it back too."
+                    rm -f "$CATCHALL_DST"
+                    if [ -f /etc/nginx/sites-available/.default.disabled-by-homelab-webproxy ]; then
+                        mv /etc/nginx/sites-available/.default.disabled-by-homelab-webproxy "$STOCK_DEFAULT"
+                    fi
+                    nginx -t 2>&1 | tail -3
                 fi
-                nginx -t 2>&1 | tail -3
             fi
         fi
 

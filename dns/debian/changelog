@@ -1,3 +1,11 @@
+homelab-dns (0.2.2) unstable; urgency=medium
+
+  * External pentest F6: set version-string=Silver Linings, LLC in the managed
+    PowerDNS config, so a version.bind/CHAOS probe no longer returns
+    "PowerDNS Authoritative Server 5.0.2".
+
+ -- Gardner <gardner@homelab>  Sat, 28 Nov 2026 16:02:34 -0600
+
 homelab-dns (0.2.1) unstable; urgency=medium
 
   * Warm the Lua health-check state at every start (post-cutover #107):
