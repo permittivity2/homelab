@@ -1,3 +1,14 @@
+homelab-domain-admin (0.1.52) unstable; urgency=medium
+
+  * DKIM-sign outbound mail from personal masking domains (post-cutover #75).
+    _rebuild_opendkim_tables adds a SigningTable line per active personal domain
+    pointing at the BASE domain's key, so a send as x@<label>.mailmasker.org is
+    signed d=mailmasker.org and passes DMARC under relaxed alignment (adkim=r)
+    instead of being quarantined. No KeyTable entry (reuses the base key),
+    guarded on the base key being local on the host (same HA rule as the rest).
+
+ -- Gardner <gardner@homelab>  Sat, 28 Nov 2026 03:45:00 -0600
+
 homelab-domain-admin (0.1.51) unstable; urgency=medium
 
   * mail-aliases/mine: de-dupe the send-as address list. The login address is

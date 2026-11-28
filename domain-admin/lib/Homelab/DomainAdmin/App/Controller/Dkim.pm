@@ -174,6 +174,7 @@ sub _rebuild_opendkim_tables ($app) {
     )->hashes->to_array;
 
     my ($keytable, $signingtable) = ('', '');
+    my %keyname_for_domain;   # domain -> its KeyTable key name, for #75 below
     for my $row (@$active) {
         my ($domain, $selector) = @{$row}{qw(domain_name selector)};
         my $path = _key_dir($domain) . "/$selector.private";          # our staged copy
@@ -194,6 +195,24 @@ sub _rebuild_opendkim_tables ($app) {
         my $name = _dkim_dns_name($domain, $selector);
         $keytable     .= "$name $domain:$selector:$live\n";
         $signingtable .= "$domain $name\n";
+        $keyname_for_domain{$domain} //= $name;
+    }
+
+    # post-cutover #75: personal masking domains (<label>.mailmasker.org) carry
+    # no key of their own. Sign their outbound mail with the BASE domain's key,
+    # so d=<base> aligns (relaxed, _dmarc has adkim=r) with From: x@<label>.<base>
+    # and the reply/send passes DMARC instead of being quarantined. A SigningTable
+    # line only -- no KeyTable entry, they reuse the base key. Guarded on the base
+    # key actually being in THIS host's KeyTable (its local file present), or we'd
+    # point at a key name OpenDKIM can't resolve and it would reject the whole
+    # table and sign nothing for anyone -- the same HA rule the loop above follows.
+    my $base = eval { $app->config->{personal_domain}{base} } // 'mailmasker.org';
+    if (my $base_keyname = $keyname_for_domain{$base}) {
+        my $personal = $app->pg->db->query(
+            q{SELECT domain_name FROM domainadmin.domains
+              WHERE kind = 'personal' AND active = TRUE ORDER BY domain_name},
+        )->hashes->to_array;
+        $signingtable .= "$_->{domain_name} $base_keyname\n" for @$personal;
     }
 
     my $changed = 0;
