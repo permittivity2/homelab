@@ -292,6 +292,19 @@ sub set_catchall ($c) {
     });
 }
 
+# GET /internal/v1/domains/personal-domain/mine
+# The authenticated caller's own personal masking domain, for myaccount to show
+# them (it may differ from their username after cleaning/de-dup; #75).
+sub personal_domain_mine ($c) {
+    my $email = $c->authenticated_email_any or return;
+    my $row = $c->app->pg->db->query(
+        q{SELECT domain_name FROM domainadmin.domains
+           WHERE kind = 'personal' AND owner_email = ? AND active = TRUE
+           ORDER BY id LIMIT 1}, $email,
+    )->hash;
+    return $c->render(json => { domain => ($row ? $row->{domain_name} : undef) });
+}
+
 # POST /internal/v1/domains/personal-domain {username}
 # system_agent-only. Idempotently ensure a personal masking domain for a user:
 # <label>.mailmasker.org, catch-all -> <username>@<base>, same blocking rules as

@@ -31,6 +31,23 @@ abilities:
       }
     cli: homelab-cli mail allowed-senders
 
+  - id: my-personal-domain
+    title: Your personal masking domain
+    method: GET
+    path: /api/v1/domains/personal-domain/mine
+    who: signed-in
+    summary: Your own <label>.mailmasker.org, where any address you make up delivers to your inbox.
+    description: >
+      Every account has one personal domain. Any address at it, however
+      random, is delivered to your real mailbox with your usual blocking
+      rules, so you can hand out a different address everywhere and shut off
+      any one of them later. The label may differ from your username.
+    response: |
+      {
+        "domain": "yourname.mailmasker.org"
+      }
+    cli: none
+
   - id: blocked-list
     title: List your blocked addresses
     method: GET

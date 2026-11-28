@@ -193,7 +193,8 @@
 
     <section class="section" id="mailself">
       <div class="card">
-        <h2>Send-as addresses <span class="hint">what you're allowed to send mail as</span></h2>
+        <h2>Your addresses <span class="hint">your personal domain, and what you can send mail as</span></h2>
+        <div id="ms-personal"></div>
         <div id="ms-sendas"><p class="muted">Loading…</p></div>
       </div>
       <div class="card">

@@ -1212,6 +1212,8 @@ sub mail_self ($c) {
     return $c->render(json => {}, status => 401) unless $email;
     return $c->render(json => {
         send_as        => (_api_get($c, $jwt, '/api/v1/domains/mail-aliases/mine') // {}),
+        # #75: the account's own <label>.mailmasker.org (any address -> this inbox)
+        personal_domain => ((_api_get($c, $jwt, '/api/v1/domains/personal-domain/mine') // {})->{domain}),
         block_link     => (_api_get($c, $jwt, '/api/v1/block-link/account') // {}),
         blocked        => (_api_get($c, $jwt, '/api/v1/domains/recipient-access/mine') // []),
         reply_identity => (_api_get($c, $jwt, '/api/v1/domains/mail-reply-identity/mine') // {}),

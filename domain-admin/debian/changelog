@@ -1,3 +1,11 @@
+homelab-domain-admin (0.1.50) unstable; urgency=medium
+
+  * GET /internal/v1/domains/personal-domain/mine (post-cutover #75): the
+    authenticated user's own personal masking domain, for myaccount to show it
+    (the label can differ from the username after cleaning/de-dup).
+
+ -- Gardner <gardner@homelab>  Sat, 28 Nov 2026 02:40:00 -0600
+
 homelab-domain-admin (0.1.49) unstable; urgency=medium
 
   * Per-user masking domains (post-cutover #75): migration 010 adds domains.kind

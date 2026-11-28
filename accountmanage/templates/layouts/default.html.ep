@@ -632,6 +632,16 @@
           .then(function (r) { return r.ok ? r.json() : {}; }).then(render).catch(function () {});
       }
       function render(d) {
+        // #75: the account's own personal masking domain, shown up top -- any
+        // address at it, however random, comes to this inbox.
+        var pdEl = document.getElementById('ms-personal');
+        if (pdEl) {
+          var pd = d.personal_domain;
+          pdEl.innerHTML = pd
+            ? '<div class="usage-note" style="margin:0 0 0.9rem;"><p style="margin:0 0 0.2rem;">Your personal domain: <strong><code>' + hlEsc(pd) + '</code></strong></p>'
+              + '<p class="muted" style="font-size:0.85rem;margin:0;">Make up <em>any</em> address at it — <code>anything@' + hlEsc(pd) + '</code> — and it all comes here. Give a different one to each site, then block any of them later under “Blocked senders.”</p></div>'
+            : '';
+        }
         var send = (d.send_as && d.send_as.send) || { addresses: [], domains: [] };
         var recv = (d.send_as && d.send_as.receive_only) || { addresses: [], domains: [] };
         document.getElementById('ms-sendas').innerHTML =

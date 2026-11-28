@@ -1,3 +1,13 @@
+homelab-accountmanage (0.1.51) unstable; urgency=medium
+
+  * Mail tab: show the account's personal masking domain (post-cutover #75). The
+    "Send-as addresses" card becomes "Your addresses" and shows
+    <label>.mailmasker.org up top with a plain "make up any address at it and it
+    all comes here", over the existing send-as list. /mail/self now returns it
+    (from homelab-domain-admin's personal-domain/mine).
+
+ -- Gardner <gardner@homelab>  Sat, 28 Nov 2026 02:55:00 -0600
+
 homelab-accountmanage (0.1.50) unstable; urgency=medium
 
   * Metrics tab: the fleet-health poll no longer fails closed forever on an

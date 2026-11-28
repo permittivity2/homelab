@@ -283,8 +283,10 @@ sub startup ($self) {
     # for the same greedy-:domain-placeholder reason as mail-aliases above.
     $r->get('/internal/v1/domains/catch-alls')->to('mail_aliases#list_catchalls');
 
-    # Per-user masking domain (post-cutover #75), system_agent-gated (the
-    # controller checks). A literal route, before the greedy /:domain below.
+    # Per-user masking domain (post-cutover #75). Literal routes, before the
+    # greedy /:domain below. The POST is system_agent-gated, the /mine GET is
+    # the authenticated user asking for their own (both checked in the controller).
+    $r->get('/internal/v1/domains/personal-domain/mine')->to('mail_aliases#personal_domain_mine');
     $r->post('/internal/v1/domains/personal-domain')->to('mail_aliases#ensure_personal_domain');
 
     # Same registration-order requirement as recipient-access/mail-
