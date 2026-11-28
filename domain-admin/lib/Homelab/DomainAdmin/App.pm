@@ -283,6 +283,10 @@ sub startup ($self) {
     # for the same greedy-:domain-placeholder reason as mail-aliases above.
     $r->get('/internal/v1/domains/catch-alls')->to('mail_aliases#list_catchalls');
 
+    # Per-user masking domain (post-cutover #75), system_agent-gated (the
+    # controller checks). A literal route, before the greedy /:domain below.
+    $r->post('/internal/v1/domains/personal-domain')->to('mail_aliases#ensure_personal_domain');
+
     # Same registration-order requirement as recipient-access/mail-
     # aliases above -- "mail-managed" is a literal path segment right
     # where an unqualified :domain catch-all would otherwise greedily

@@ -471,6 +471,23 @@ sub accept ($c) {
         return $c->render(json => { error => $api_error }, status => $err->{code} // 502);
     }
 
+    # post-cutover #75: give the new account its personal masking domain
+    # (<label>.mailmasker.org -> <username>@mailmasker.org, infinite disposable
+    # addresses). Best-effort and idempotent: the account already exists, the
+    # route is a no-op if it is somehow called twice, and the backfill reconciles
+    # anyone missed, so a domain-admin hiccup must never fail a signup.
+    eval {
+        my $da = lookup('homelab-domain-admin', api_base => $c->app->api_base);
+        if ($da && $da->{host} && $da->{port}) {
+            my $res = _api_system_agent_call($c, 'POST',
+                "http://$da->{host}:$da->{port}/internal/v1/domains/personal-domain",
+                { username => $username });
+            $c->app->log->info("homelab-invite: personal domain for $username: "
+                . (($res && $res->{domain}) ? $res->{domain} : 'deferred to backfill'));
+        }
+        1;
+    } or $c->app->log->warn("homelab-invite: personal domain for $username failed: $@");
+
     # --- post-creation mail. Two messages, deliberately, to two
     # different places:
     #

@@ -1,3 +1,12 @@
+homelab-invite (0.1.20) unstable; urgency=medium
+
+  * On a successful signup, provision the new account's personal masking domain
+    (post-cutover #75): call homelab-domain-admin's personal-domain route with
+    the username. Best-effort and idempotent -- a domain-admin hiccup never
+    fails the signup, and the backfill reconciles anyone missed.
+
+ -- Gardner <gardner@homelab>  Sat, 28 Nov 2026 02:10:00 -0600
+
 homelab-invite (0.1.19) unstable; urgency=medium
 
   * The unit keeps its hypnotoad pid file in /run (RuntimeDirectory; needs

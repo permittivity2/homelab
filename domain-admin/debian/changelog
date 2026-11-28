@@ -1,3 +1,16 @@
+homelab-domain-admin (0.1.49) unstable; urgency=medium
+
+  * Per-user masking domains (post-cutover #75): migration 010 adds domains.kind
+    and domains.owner_email (unique per owner where kind='personal'); a new
+    system_agent route POST /internal/v1/domains/personal-domain {username}
+    idempotently provisions <label>.mailmasker.org -> <username>@mailmasker.org
+    (label from the username via Homelab::DomainAdmin::MaskLabel: clean to a DNS
+    label, de-dupe with an integer, off the reserved names). dns_managed=false:
+    delivery rides the base zone's wildcard MX/SPF, so no per-user DNS and no
+    restart (the postfix maps are live SQL). t/masklabel.t (22 assertions).
+
+ -- Gardner <gardner@homelab>  Sat, 28 Nov 2026 02:00:00 -0600
+
 homelab-domain-admin (0.1.48) unstable; urgency=medium
 
   * Periodic DKIM materialize failure logs once per transition, not every 60s

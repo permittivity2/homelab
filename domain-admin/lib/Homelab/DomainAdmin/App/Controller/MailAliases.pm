@@ -1,6 +1,7 @@
 package Homelab::DomainAdmin::App::Controller::MailAliases;
 use Mojo::Base 'Mojolicious::Controller', -signatures;
 use Homelab::Common::AuditClient qw(enqueue);
+use Homelab::DomainAdmin::MaskLabel qw(pick_label);
 
 # GET /internal/v1/domains/mail-aliases[?destination=<email>]
 sub list ($c) {
@@ -289,6 +290,89 @@ sub set_catchall ($c) {
         ok => \1, domain => $domain, destination => $destination,
         mail_enabled => \1, send_enabled => ($send_enabled ? \1 : \0),
     });
+}
+
+# POST /internal/v1/domains/personal-domain {username}
+# system_agent-only. Idempotently ensure a personal masking domain for a user:
+# <label>.mailmasker.org, catch-all -> <username>@<base>, same blocking rules as
+# any masking domain (post-cutover #75). <label> is derived from the username
+# (MaskLabel) and de-duped with an integer. dns_managed=false: delivery rides
+# the single wildcard MX/SPF on the base zone, so there is no per-user DNS and
+# no pdns restart. The postfix maps are live SQL, so no restart at all. The
+# unique index on (owner_email) WHERE kind='personal' guarantees one per user.
+sub ensure_personal_domain ($c) {
+    $c->authenticated_system_agent or return;
+    my $body = $c->req->json // {};
+    my $username = $body->{username};
+    return $c->render(json => { error => 'username is required' }, status => 400)
+        unless defined $username && length $username;
+
+    my $base = $c->app->config->{personal_domain}{base} // 'mailmasker.org';
+    my $destination = "$username\@$base";
+    my $db = $c->app->pg->db;
+
+    # Already provisioned? invite calls this on every acceptance; the backfill
+    # calls it for everyone -- it must be a cheap no-op the second time.
+    my $existing = $db->query(
+        q{SELECT domain_name FROM domainadmin.domains
+           WHERE kind = 'personal' AND owner_email = ? AND active = TRUE
+           ORDER BY id LIMIT 1}, $destination,
+    )->hash;
+    if ($existing) {
+        return $c->render(json => { ok => \1, domain => $existing->{domain_name},
+            destination => $destination, created => \0 });
+    }
+
+    # First free, non-reserved label; the DB existence check is pick_label's cb.
+    my $taken = sub {
+        my ($label) = @_;
+        return $db->query('SELECT 1 FROM domainadmin.domains WHERE domain_name = ? LIMIT 1',
+            "$label.$base")->hash ? 1 : 0;
+    };
+    my $label = pick_label($username, $taken);
+    my $domain_name    = "$label.$base";
+    my $source_pattern = '@' . $domain_name;
+
+    my $created = 1;
+    my $ok = eval {
+        my $tx = $db->begin;
+        $db->query(
+            q{INSERT INTO domainadmin.domains
+                (domain_name, mail_enabled, dns_managed, active, kind, owner_email, created_by)
+              VALUES (?, TRUE, FALSE, TRUE, 'personal', ?, 'system:personal-domain')},
+            $domain_name, $destination);
+        $db->query(
+            q{INSERT INTO domainadmin.mail_aliases
+                (source_pattern, destination, active, send_enabled, created_by)
+              VALUES (?, ?, TRUE, TRUE, 'system:personal-domain')
+              ON CONFLICT (source_pattern) DO NOTHING}, $source_pattern, $destination);
+        $tx->commit;
+        1;
+    };
+    unless ($ok) {
+        # Lost a race (the unique owner index, or domain_name) -- the other
+        # caller provisioned it; report theirs rather than erroring.
+        $created = 0;
+        my $row = $db->query(
+            q{SELECT domain_name FROM domainadmin.domains
+               WHERE kind = 'personal' AND owner_email = ? AND active = TRUE
+               ORDER BY id LIMIT 1}, $destination,
+        )->hash;
+        return $c->render(json => { error => "could not provision personal domain: $@" }, status => 500)
+            unless $row;
+        $domain_name = $row->{domain_name};
+    }
+
+    if ($created) {
+        enqueue($db, actor_email => 'system:personal-domain', affected_user => $destination,
+            jti => $c->stash('current_jti'), action => 'domain.ensure_personal',
+            resource_type => 'domain', resource_id => $domain_name, source_service => 'homelab-domain-admin',
+            ip_address => $c->tx->remote_address, user_agent => $c->req->headers->user_agent,
+            detail => { domain => $domain_name, destination => $destination });
+    }
+
+    return $c->render(json => { ok => \1, domain => $domain_name,
+        destination => $destination, created => ($created ? \1 : \0) });
 }
 
 # DELETE /internal/v1/domains/:domain/catch-all -- remove the catch-all
