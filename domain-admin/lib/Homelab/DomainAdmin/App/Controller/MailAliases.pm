@@ -162,6 +162,11 @@ sub mine ($c) {
 
     my $send = _split_patterns($send_rows);
     unshift @{ $send->{addresses} }, $email;
+    # The login address is always addable, but a legacy self-identity alias
+    # row (X@d -> X@d) also lands it in the list, so it showed twice. De-dupe,
+    # keeping first-seen order (post-cutover #75: spotted in the mail tab).
+    my %seen;
+    @{ $send->{addresses} } = grep { defined && !$seen{$_}++ } @{ $send->{addresses} };
     my $receive_only = _split_patterns($receive_only_rows);
 
     return $c->render(json => { send => $send, receive_only => $receive_only });

@@ -1,3 +1,12 @@
+homelab-domain-admin (0.1.51) unstable; urgency=medium
+
+  * mail-aliases/mine: de-dupe the send-as address list. The login address is
+    always prepended, but a legacy self-identity alias row (X@d -> X@d) also put
+    it in the list, so it showed twice in the myaccount mail tab (spotted via
+    #75). Keeps first-seen order.
+
+ -- Gardner <gardner@homelab>  Sat, 28 Nov 2026 03:20:00 -0600
+
 homelab-domain-admin (0.1.50) unstable; urgency=medium
 
   * GET /internal/v1/domains/personal-domain/mine (post-cutover #75): the
