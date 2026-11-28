@@ -12,6 +12,13 @@ abilities:
     who: fleet
     summary: The invite page asks whether a username is free, and gets free alternatives when it isn't.
 
+  - id: ensure-personal-domain
+    title: Provision an account's personal masking domain
+    method: POST
+    path: /api/v1/domains/personal-domain
+    who: fleet
+    summary: On signup, and in the backfill for existing accounts, the invite service gives an account its own <label>.mailmasker.org, where every address forwards to the real mailbox.
+
   - id: request-password-reset
     title: Start a password reset
     method: POST
