@@ -1,0 +1,15 @@
+# Managed by homelab-postfix (post-cutover #113) -- do not hand-edit.
+# Installed to /etc/postfix/smtp_header_checks and wired as
+# `smtp_header_checks` ONLY on hosts where homelab-postfix/enable_dkim is true
+# (the internet mail-egress nodes). Because it is smtp_header_checks -- applied
+# by the smtp CLIENT at delivery -- it touches only internet-bound mail, never
+# local mailbox delivery (lmtp/virtual), and runs AFTER OpenDKIM has signed
+# (milters run at receipt), so dropping these unsigned headers never
+# invalidates the signature. None of these headers are in SignHeaders.
+#
+# Strip the real mailbox and internal topology an alias is meant to hide:
+#   X-Sender / X-Originating-IP -- the authenticated mailbox and client IP
+#   Received: ... [10.20|45|50.x] / [127.x] -- internal relay hops
+/^X-Sender:/                                   IGNORE
+/^X-Originating-IP:/                           IGNORE
+/^Received:.*\[(10\.(20|45|50)|127)\.[0-9]/    IGNORE

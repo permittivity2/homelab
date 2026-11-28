@@ -1,3 +1,25 @@
+homelab-postfix (0.1.34) unstable; urgency=medium
+
+  * Outbound mail hardening (post-cutover #113):
+    - OpenDKIM signing policy: Canonicalization relaxed/relaxed (the unset
+      default simple/simple breaks the signature on any header rewrap or
+      trailing-whitespace change); an explicit SignHeaders that also covers
+      Message-ID, MIME-Version, Content-Type, Content-Transfer-Encoding,
+      Reply-To and the List-Unsubscribe pair (the built-in default signs none
+      of them); OversignHeaders on the identity/addressing headers so a second
+      injected From/Subject/To breaks the signature. opendkim.conf.template.
+    - Strip internal-topology leaks from internet-bound mail: a new
+      smtp_header_checks map (config/smtp-header-checks.regexp ->
+      /etc/postfix/smtp_header_checks) drops X-Sender, X-Originating-IP and
+      Received hops carrying an internal 10.20/45/50.x or loopback IP -- the
+      real mailbox and internal IPs a masking alias is meant to hide. Wired
+      only where homelab-postfix/enable_dkim is true (the egress nodes);
+      applied at delivery by the smtp client, so local mailbox delivery is
+      untouched and it runs after OpenDKIM has signed (none of the stripped
+      headers are in SignHeaders). Cleared when enable_dkim is flipped false.
+
+ -- Gardner <gardner@homelab>  Sat, 28 Nov 2026 11:17:15 -0600
+
 homelab-postfix (0.1.33) unstable; urgency=medium
 
   * Health checks out of the text logs (post-cutover #105). New debconf

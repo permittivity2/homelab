@@ -46,3 +46,20 @@ ExternalIgnoreList  refile:/etc/opendkim/TrustedHosts
 InternalHosts       refile:/etc/opendkim/TrustedHosts
 Socket          inet:8891@__MILTER_BIND_ADDRESS__
 PidFile         /run/opendkim/opendkim.pid
+
+# --- post-cutover #113: signing-policy hardening -----------------------------
+# Canonicalization: the unset default is simple/simple, which breaks the
+# signature if any relay rewraps a header or touches trailing whitespace.
+# relaxed/relaxed is the robust, standard choice.
+# SignHeaders: an explicit set. OpenDKIM's built-in default signs none of
+# Message-ID / MIME-Version / Content-Type / Content-Transfer-Encoding /
+# Reply-To, so those could be altered or added in transit without breaking the
+# signature; sign them. The List-Unsubscribe pair is signed too so Gmail/Apple
+# honour one-click (RFC 8058) -- the block-link milter adds both and OpenDKIM
+# runs LAST on the submission list, after it.
+# OversignHeaders: sign the identity/addressing headers an extra ("null") time
+# so a SECOND From (or Subject/To/...) injected downstream breaks the signature
+# instead of sailing through under the first, signed copy.
+Canonicalization  relaxed/relaxed
+SignHeaders       From,Reply-To,Sender,Subject,Date,To,Cc,In-Reply-To,References,Message-ID,MIME-Version,Content-Type,Content-Transfer-Encoding,List-Unsubscribe,List-Unsubscribe-Post
+OversignHeaders   From,Reply-To,Sender,Subject,Date,To,Cc,Message-ID

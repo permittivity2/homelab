@@ -349,6 +349,10 @@ sub _inject_footer {
 
             my $link = build_header_value($bl_cfg->{public_base_url}, $token);
             $ctx->addheader('List-Unsubscribe', $link);
+            # post-cutover #113: the one-click companion (RFC 8058) so Gmail/Apple treat
+            # the List-Unsubscribe as one-click. Signed by OpenDKIM, which runs LAST on the
+            # submission milter list -- after this one -- so both land inside the signature.
+            $ctx->addheader('List-Unsubscribe-Post', 'List-Unsubscribe=One-Click');
 
             # body mode: if ANY enabled recipient's own domain wants body
             # content, include it -- see README.md's "Mixed-mode

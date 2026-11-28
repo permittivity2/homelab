@@ -540,9 +540,26 @@ case "$1" in
             postconf -e "non_smtpd_milters = $(_dkim_milter_rebuild "$CURRENT_NON_SMTPD_MILTERS" append)"
             postconf -e 'milter_default_action = accept' 'milter_protocol = 6'
 
+            # post-cutover #113: strip internal-topology leaks from mail
+            # leaving to the internet -- the authenticated mailbox (X-Sender /
+            # X-Originating-IP) and internal relay IPs (Received: ...[10.x]),
+            # which otherwise defeat the point of a masking alias. Wired here
+            # because homelab-postfix/enable_dkim marks exactly the
+            # internet-egress nodes. It is smtp_header_checks (applied by the
+            # smtp client at delivery), so it touches only internet-bound mail,
+            # never local mailbox delivery, and runs AFTER OpenDKIM has signed
+            # -- none of these headers are in SignHeaders, so dropping them
+            # never invalidates the signature.
+            install -D -m 644 "$SHARE_DIR/config/smtp-header-checks.regexp" \
+                /etc/postfix/smtp_header_checks
+            postconf -e 'smtp_header_checks = regexp:/etc/postfix/smtp_header_checks'
+
             echo "  DKIM milter wiring complete -- use 'homelab-cli dns dkim rotate/activate <domain>' to actually sign mail"
         else
             echo "  DKIM milter wiring skipped (homelab-postfix/enable_dkim=false) -- opendkim/opendkim-tools are installed but not wired in"
+            # post-cutover #113: a host flipped back to non-egress drops the
+            # leak-strip too (mirror of the behind_haproxy clear below).
+            postconf -X smtp_header_checks 2>/dev/null || true
         fi
 
         # --- HAProxy proxy-protocol (see its own template -- defaults
