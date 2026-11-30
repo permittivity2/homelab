@@ -38,7 +38,7 @@ use Homelab::PostfixBlockLink::Milter qw(
     normalise_message_id last_reference_id parse_header_addresses is_safe_address
     choose_reply_address rewrite_address_header
     reply_from_alias_enabled record_received_via lookup_received_via allowed_to_send_as
-    single_account footer_text_lines footer_html
+    single_account footer_text_lines footer_html inject_mime_footer
     calendar_links_enabled insert_mail_link text_excerpt
     itip_reply_candidate parse_itip_reply insert_itip_reply
 );
@@ -191,6 +191,9 @@ $cbs{header} = sub {
     if ($n eq 'content-type') {
         $priv->{content_type} = $value;
     }
+    elsif ($n eq 'content-transfer-encoding') {
+        $priv->{content_transfer_encoding} = $value;
+    }
     elsif ($n eq 'message-id') {
         $priv->{message_id} = $value;
     }
@@ -331,7 +334,7 @@ sub _inject_footer {
                 _pg()->db, token => $ctoken, accounts_json => encode_json(\@cal_accounts),
                 message_id => $priv->{message_id}, subject => $priv->{headers}{subject}, from_addr => $priv->{headers}{from},
                 date_header => $priv->{headers}{date},
-                text_excerpt => text_excerpt($priv->{content_type}, $priv->{body}, $cal_cfg->{excerpt_chars} // 16000),
+                text_excerpt => text_excerpt($priv->{content_type}, $priv->{body}, $cal_cfg->{excerpt_chars} // 16000, $priv->{content_transfer_encoding}),
                 ttl_days => $cal_cfg->{link_ttl_days} // 30,
             );
             $calendar_url = "$cal_cfg->{public_base_url}/m/$ctoken";
@@ -376,27 +379,28 @@ sub _inject_footer {
 
         my @lines = footer_text_lines(reply_alias => $reply_alias, block_url => $block_url, calendar_url => $calendar_url);
         my $html  = footer_html(reply_alias => $reply_alias, block_url => $block_url, calendar_url => $calendar_url);
-        my $ct = $priv->{content_type};
-        # No Content-Type header at all defaults to text/plain per RFC
-        # 2045 -- the simplest, safest case to append to, not one to
-        # exclude by treating "undef" as "unknown, skip it".
+        my $ct  = $priv->{content_type};
+        my $cte = $priv->{content_transfer_encoding};
+        # No Content-Type header at all defaults to text/plain per RFC 2045.
         my $is_plain = !defined($ct) || lc($ct) =~ m{^\s*text/plain};
-        if ($is_plain) {
+        # The raw-append fast path is ONLY safe for an UNENCODED body. A
+        # base64 / quoted-printable body (text/plain OR text/html) must be
+        # decoded, have the footer injected, and be re-encoded, or the footer
+        # lands as raw bytes beside an encoded blob and the whole message
+        # renders as junk (post-cutover #114). Anything encoded -- or any
+        # multipart / text-html -- goes through the MIME path.
+        my $is_encoded = defined($cte) && lc($cte) =~ m{\b(?:base64|quoted-printable)\b};
+        if ($is_plain && !$is_encoded) {
             my $footer = "\r\n\r\n--\r\n" . join('', map { "$_\r\n" } @lines);
             $ctx->replacebody(($priv->{body} // '') . $footer);
         }
         else {
-            # multipart / text/html: inject the footer into every
-            # text/plain and text/html LEAF part via Email::MIME (it
-            # decode/re-encodes each part's own Content-Transfer-
-            # Encoding and PRESERVES the message's existing boundary --
-            # verified on real Gmail multipart/alternative, both 7bit
-            # and quoted-printable). This is the case that covers
-            # essentially all real-world mail (Gmail/Outlook/etc. send
-            # multipart/alternative); the old text/plain-only path
-            # silently skipped it -- header added, footer missing.
+            # multipart / text/html / any transfer-encoded body: inject the
+            # footer into every text/plain and text/html LEAF via Email::MIME,
+            # which decode/re-encodes each leaf's own Content-Transfer-Encoding
+            # (base64, quoted-printable, 7bit) and preserves the boundary.
             my $plain_footer = "\n\n--\n" . join('', map { "$_\n" } @lines);
-            my $new_body = _inject_mime_footer($ct, $priv->{body} // '', $plain_footer, $html);
+            my $new_body = inject_mime_footer($ct, $cte, $priv->{body} // '', $plain_footer, $html);
             $ctx->replacebody($new_body) if defined $new_body;
         }
         log_line("footer: reply line for $priv->{reply_line_account} names $reply_alias") if defined $reply_alias;
@@ -416,7 +420,7 @@ sub _record_itip_reply {
     my ($priv) = @_;
     return unless $priv->{itip_candidate} && defined $priv->{body};
     eval {
-        my @replies = parse_itip_reply($priv->{content_type}, $priv->{body});
+        my @replies = parse_itip_reply($priv->{content_type}, $priv->{body}, $priv->{content_transfer_encoding});
         for my $r (@replies) {
             insert_itip_reply(_pg()->db, %$r, message_id => $priv->{message_id}, from_addr => $priv->{headers}{from});
             log_line("calendar reply recorded: $r->{attendee_email} $r->{partstat} for uid $r->{uid}");
@@ -504,53 +508,6 @@ sub _fail_closed {
     }
     eval { $ctx->setreply('451', '4.7.1', 'Reply identity check temporarily unavailable, try again later') };
     return SMFIS_TEMPFAIL;
-}
-
-# Inject the footer ($plain_footer for text/plain leaves, $html_footer for
-# text/html leaves) into a multipart / text/html message.
-# Returns the new BODY (for replacebody) or undef if nothing was touched
-# (e.g. an attachment-only multipart with no text part). Uses Email::MIME's
-# per-part body()/body_set(), which decode + re-encode each part's own
-# Content-Transfer-Encoding (quoted-printable / base64 / 7bit) and preserve
-# the message's existing MIME boundary. Called only from inside the eom
-# eval, so any parse failure fails open (message delivered unmodified).
-sub _inject_mime_footer {
-    my ($content_type, $body, $plain_footer, $html_footer) = @_;
-
-    my $msg = Email::MIME->new("Content-Type: $content_type\n\n$body");
-    my $touched = 0;
-    $msg->walk_parts(sub {
-        my ($part) = @_;
-        return if $part->subparts;   # a container, not a leaf
-        my $pct = lc($part->content_type // 'text/plain');
-        if ($pct =~ m{^\s*text/plain}) {
-            $part->body_set($part->body . $plain_footer);
-            $touched = 1;
-        }
-        elsif ($pct =~ m{^\s*text/html}) {
-            my $b = $part->body;
-            # Prefer injecting just before </body>; else append at the end.
-            $b =~ s{</body\s*>}{$html_footer$&}i or $b .= $html_footer;
-            $part->body_set($b);
-            $touched = 1;
-        }
-    });
-    return undef unless $touched;
-
-    # as_string re-emits the reconstructed top Content-Type header + the
-    # (now-modified) body; strip that header block back off so ONLY the
-    # body reaches replacebody -- the real message keeps its own top
-    # headers, including the identical boundary preserved above.
-    my $out = $msg->as_string;
-    $out =~ s/\A.*?\r?\n\r?\n//s;
-    # CRITICAL: Email::MIME->as_string emits bare-LF line endings, but mail
-    # (and everything reading the maildir afterwards -- dovecot's IMAP
-    # BODYSTRUCTURE, Roundcube) requires CRLF. Handing replacebody an all-LF
-    # body silently corrupts the stored message: the MIME structure no
-    # longer parses and clients report "Could not load message from server".
-    # Normalize every line ending to CRLF (idempotent on already-CRLF input).
-    $out =~ s/\r?\n/\r\n/g;
-    return $out;
 }
 
 my $milter = Sendmail::PMilter->new();

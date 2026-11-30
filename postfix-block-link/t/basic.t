@@ -1,6 +1,7 @@
 use strict;
 use warnings;
 use Test::More;
+use MIME::Base64 qw(encode_base64 decode_base64);
 use Mojo::JSON qw(decode_json);
 
 use lib 'lib';
@@ -13,7 +14,7 @@ use Homelab::PostfixBlockLink::Milter qw(
     normalise_message_id last_reference_id parse_header_addresses is_safe_address
     choose_reply_address rewrite_address_header
     reply_from_alias_enabled record_received_via lookup_received_via allowed_to_send_as
-    single_account reply_footer_line footer_text_lines footer_html
+    single_account reply_footer_line footer_text_lines footer_html inject_mime_footer
     calendar_footer_line text_excerpt itip_reply_candidate parse_itip_reply
 );
 
@@ -201,6 +202,25 @@ is(scalar(() = parse_itip_reply('text/calendar', $reply_ics =~ s/METHOD:REPLY/ME
 is(scalar(() = parse_itip_reply('multipart/alternative; boundary="r1"', $reply_mp =~ s/;PARTSTAT=ACCEPTED//r)), 0, 'an ATTENDEE without a PARTSTAT says nothing');
 is(scalar(() = parse_itip_reply('text/plain', "Accepted: Lunch\n")), 0, 'plain text: nothing');
 is(scalar(() = parse_itip_reply('multipart/mixed; boundary="q"', "--q\r\nContent-Type: text/plain\r\n\r\nhello\r\n--q--\r\n")), 0, 'a multipart without a calendar part: nothing');
+
+# --- #114: a transfer-encoded single-part body is decoded before the footer --
+# Regression: a base64 text/html newsletter had the footer appended to the raw
+# base64 blob, so the whole message rendered as junk. inject_mime_footer must
+# DECODE, inject inside the HTML, and RE-ENCODE; the wire body stays base64.
+{
+    my $html = '<html><body>Hello there</body></html>';
+    my $b64  = encode_base64($html, "\n");
+    my $foot = footer_html(reply_alias => 'a@b.org', block_url => 'https://blockemail.mailmasker.org/l/xyz');
+    my $out  = inject_mime_footer('text/html; charset=UTF-8', 'base64', $b64, "\n\n--\nx\n", $foot);
+    ok(defined $out, '#114: base64 text/html yields a replacement body');
+    unlike($out, qr/Manage blocked addresses/, '#114: footer is NOT raw in the (base64) wire body');
+    (my $wire = $out) =~ s/\r//g;
+    my $decoded = decode_base64($wire);
+    like($decoded, qr/\Q$foot\E/, '#114: the decoded HTML contains the footer');
+    like($decoded, qr{\Q$foot\E</body>}, '#114: the footer is injected just before </body>');
+    is(text_excerpt('text/html; charset=UTF-8', $b64, 16000, 'base64'), 'Hello there',
+        '#114: text_excerpt decodes a base64 single-part body, not the raw base64');
+}
 
 # --- DB-backed functions -- real Postgres only, same "no mocks" -----------
 # convention as every other homelab-* test suite. Point

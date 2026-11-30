@@ -1,3 +1,22 @@
+homelab-postfix-block-link (0.2.7) unstable; urgency=medium
+
+  * Fix footer corruption on transfer-encoded single-part mail (post-cutover
+    #114): an inbound base64 (or quoted-printable) text/html message had the
+    block-link footer appended to the RAW base64 blob -- the injector built an
+    Email::MIME object from the Content-Type alone, never the
+    Content-Transfer-Encoding, so the base64 read as literal text, no </body>
+    was found, and the footer landed outside the encoded body. The message
+    then rendered as junk ASCII with an unreadable footer. The milter now
+    captures Content-Transfer-Encoding and decodes the body before injecting +
+    re-encoding. A shared _mime_message() helper carries the CTE, so the same
+    latent bug in text_excerpt (calendar preview) and parse_itip_reply
+    (invitation answers) is fixed too. Any transfer-encoded body -- text/plain
+    included -- now takes the MIME path, not the raw-append path.
+    inject_mime_footer moved into Homelab::PostfixBlockLink::Milter with a
+    base64 regression test.
+
+ -- Gardner <gardner@homelab>  Mon, 30 Nov 2026 14:54:56 -0600
+
 homelab-postfix-block-link (0.2.6) unstable; urgency=medium
 
   * One-click List-Unsubscribe (post-cutover #113): emit a

@@ -10,7 +10,7 @@ our @EXPORT_OK = qw(
     normalise_message_id last_reference_id parse_header_addresses is_safe_address
     choose_reply_address rewrite_address_header
     reply_from_alias_enabled record_received_via lookup_received_via allowed_to_send_as
-    single_account reply_footer_line footer_text_lines footer_html
+    single_account reply_footer_line footer_text_lines footer_html inject_mime_footer
     calendar_links_enabled insert_mail_link calendar_footer_line text_excerpt
     itip_reply_candidate parse_itip_reply insert_itip_reply
 );
@@ -387,14 +387,12 @@ sub calendar_footer_line {
 # $limit characters; whitespace runs collapsed. Returns '' when nothing
 # readable is found (a bare attachment, say).
 sub text_excerpt {
-    my ($content_type, $body, $limit) = @_;
+    my ($content_type, $body, $limit, $cte) = @_;
     $limit //= 16000;
     return '' unless defined $body && length $body;
-    my $ct = $content_type // 'text/plain';
     my ($plain, $html);
     eval {
-        require Email::MIME;
-        my $msg = Email::MIME->new("Content-Type: $ct\n\n$body");
+        my $msg = _mime_message($content_type, $cte, $body);
         $msg->walk_parts(sub {
             my ($part) = @_;
             return if $part->subparts;
@@ -439,15 +437,14 @@ sub itip_reply_candidate {
 # list when there is no METHOD:REPLY calendar part. Lines are unfolded first
 # (RFC 5545 wraps at 75 octets); parameters are read from the ATTENDEE line.
 sub parse_itip_reply {
-    my ($content_type, $body) = @_;
+    my ($content_type, $body, $cte) = @_;
     return () unless defined $body && length $body;
     my $ct = $content_type // 'text/plain';
     my @ics;
     if (lc($ct) =~ m{^\s*text/calendar}) { push @ics, $body }
     else {
         eval {
-            require Email::MIME;
-            my $msg = Email::MIME->new("Content-Type: $ct\n\n$body");
+            my $msg = _mime_message($content_type, $cte, $body);
             $msg->walk_parts(sub {
                 my ($part) = @_;
                 return if $part->subparts;
@@ -561,6 +558,63 @@ sub footer_html {
     return undef unless @lines;
     return qq{<div style="margin-top:1em;padding-top:0.6em;border-top:1px solid #ccc;font-size:12px;color:#777;font-family:sans-serif">}
         . join('<br>', @lines) . '</div>';
+}
+
+# Build an Email::MIME object from a body plus its top-level Content-Type AND
+# Content-Transfer-Encoding. Passing the CTE is what lets Email::MIME DECODE a
+# SINGLE-PART base64/quoted-printable body before anything reads or edits it (a
+# multipart body instead carries each leaf's own CTE inside it, which
+# Email::MIME already honours). Omitting the CTE -- the old behaviour at three
+# call sites -- made a base64 text/html body read as literal text, so the
+# footer was appended to the raw base64 and the message rendered as junk
+# (post-cutover #114).
+sub _mime_message {
+    my ($content_type, $cte, $body) = @_;
+    require Email::MIME;
+    my $ct  = (defined $content_type && length $content_type) ? $content_type : 'text/plain';
+    my $hdr = "Content-Type: $ct\n";
+    $hdr .= "Content-Transfer-Encoding: $cte\n" if defined $cte && length $cte;
+    return Email::MIME->new("$hdr\n$body");
+}
+
+# Inject the footer ($plain_footer appended to text/plain leaves, $html_footer
+# placed just before </body> in text/html leaves) and return the new BODY for
+# replacebody, or undef if no text leaf was touched (e.g. attachment-only).
+# Decodes + re-encodes each leaf's own Content-Transfer-Encoding and preserves
+# the message's existing MIME boundary. Fails open: the caller runs it in an
+# eval so a parse error leaves the message unmodified.
+sub inject_mime_footer {
+    my ($content_type, $cte, $body, $plain_footer, $html_footer) = @_;
+    my $msg = _mime_message($content_type, $cte, $body);
+    my $touched = 0;
+    $msg->walk_parts(sub {
+        my ($part) = @_;
+        return if $part->subparts;   # a container, not a leaf
+        my $pct = lc($part->content_type // 'text/plain');
+        if ($pct =~ m{^\s*text/plain}) {
+            $part->body_set($part->body . $plain_footer);
+            $touched = 1;
+        }
+        elsif ($pct =~ m{^\s*text/html}) {
+            my $b = $part->body;
+            # Prefer injecting just before </body>; else append at the end.
+            $b =~ s{</body\s*>}{$html_footer$&}i or $b .= $html_footer;
+            $part->body_set($b);
+            $touched = 1;
+        }
+    });
+    return undef unless $touched;
+
+    # as_string re-emits the reconstructed top header block + the (modified,
+    # re-encoded) body; strip that header block so ONLY the body reaches
+    # replacebody -- the real message keeps its own top headers.
+    my $out = $msg->as_string;
+    $out =~ s/\A.*?\r?\n\r?\n//s;
+    # Email::MIME->as_string emits bare-LF endings; mail (and dovecot/Roundcube
+    # reading the maildir after) require CRLF, or the stored MIME no longer
+    # parses. Normalize to CRLF (idempotent on already-CRLF input).
+    $out =~ s/\r?\n/\r\n/g;
+    return $out;
 }
 
 1;
